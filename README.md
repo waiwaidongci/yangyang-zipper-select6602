@@ -1,6 +1,6 @@
 # 旅行箱拉链拉片耐拉测点筛选
 
-洲脊箱包扣件实验室用历史破坏试验筛选稳定、布点时间可控的预检测点。分析员导入整批测量台账，worker 执行 Elastic Net 重采样，实验室复核员对照独立批误差后签核。下游质检班下载入选点位、验证明细和待检试片顺序。业务剧本、参数口径和实验边界见 [BUSINESS.md](BUSINESS.md)。
+洲脊箱包两条装配线共用一副量具，扣件实验室用历史破坏试验筛选稳定、布点时间可控的预检测点。分析员导入记明产线的整批测量台账，worker 对每条线执行 Elastic Net 重采样，再按训练批逐批留一评估定下两线布点：共用测点只占一个量具槽位，各线受单片工时限制，误差较大产线的留一 MAE 最低。实验室复核员对照两线独立批误差，两线全部合格才签核，同次签核一次性切换两线测点。下游质检班下载两线入选点位、验证明细和待检试片顺序。业务剧本、参数口径和实验边界见 [BUSINESS.md](BUSINESS.md)。
 
 ## 启动
 
@@ -34,7 +34,7 @@ PYTHONPATH=backend python3 -m src.domain.fixtures > /tmp/zipper-pull-test.csv
 | 导入 | `POST /api/datasets` | JSON 对象含 `name`、`csv`，其中 `csv` 为整个 CSV 文件的文本 |
 | 运行 | `POST /api/runs` | `dataset_id`、`label` 和可选 `settings`，提交后返回运行 ID |
 | 结果 | `GET /api/runs/{id}` | 查询 `status`，完成后读取 `result`，失败时读取 `error` |
-| 复核 | `POST /api/runs/{id}/review` | `decision` 和 `note`，由管理员提交 |
+| 复核 | `POST /api/runs/{id}/review` | `decision` 和 `note`，由管理员提交。两线独立批未全部合格时不可签核，继续沿用原方案 |
 | 导出 | `GET /api/runs/{id}/export/{key}` | 签核通过后按结果表键下载 UTF-8 CSV |
 | 审计 | `GET /api/audit` | 管理员查看导入、运行与复核事件 |
 
@@ -42,7 +42,7 @@ PYTHONPATH=backend python3 -m src.domain.fixtures > /tmp/zipper-pull-test.csv
 
 | 路径 | 工具与职责 |
 |---|---|
-| `backend/src/domain/` | Python 标准库实现输入校验、种子、Elastic Net、稳定点位和批次误差 |
+| `backend/src/domain/` | Python 标准库实现输入校验、种子、Elastic Net、稳定点位、两线布点和批次误差 |
 | `backend/src/routes/`、`services/`、`models/` | FastAPI、SQLAlchemy、JWT 权限、队列和结果持久化 |
 | `backend/scripts/`、`migrations/` | 幂等演示数据、数据库引导和 worker 心跳 |
 | `../../test-artifacts/yangyang-zipper-select/tests/oracle.py` | 独立近端梯度求解、闭式样本、批次隔离及 CSV 断言 |
@@ -53,4 +53,4 @@ PYTHONPATH=backend python3 -m src.domain.fixtures > /tmp/zipper-pull-test.csv
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=backend python3 ../../test-artifacts/yangyang-zipper-select/tests/oracle.py
 ```
 
-`backend/src/constants/workflow.py` 定义 `admin/analyst/viewer`、`queued/running/completed/failed` 及 `approved/rejected`，分别用于路由鉴权、worker 状态和签核下载。`backend/src/domain/records.py` 定义 `train/holdout/pending`，用于整批导入校验和计算分区。第三方依赖使用各自的许可证。
+`backend/src/constants/workflow.py` 定义 `admin/analyst/viewer`、`queued/running/completed/failed` 及 `approved/rejected`，分别用于路由鉴权、worker 状态和签核下载。`backend/src/domain/records.py` 定义 `train/holdout/pending` 及产线标记，用于整批导入校验和计算分区；`backend/src/domain/lineplan.py` 实现逐批留一评估与两线槽位搜索。第三方依赖使用各自的许可证。

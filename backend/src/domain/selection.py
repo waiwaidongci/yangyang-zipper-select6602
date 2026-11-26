@@ -1,4 +1,4 @@
-"""Estimate inclusion frequencies on intact historical batches and allocate collection time."""
+"""Estimate per-line inclusion frequencies on intact historical batches."""
 
 from collections import defaultdict
 from dataclasses import dataclass
@@ -18,10 +18,10 @@ class Candidate:
     frequency: float
     mean_abs_coef: float
     cost: int
-    status: str
+    eligible: bool
 
 
-def point_plan(train: list[dict], options: dict) -> tuple[list[Candidate], list[dict]]:
+def resample_candidates(train: list[dict], options: dict) -> tuple[list[Candidate], list[dict]]:
     grouped = defaultdict(list)
     for row in train:
         grouped[row["batch_id"]].append(row)
@@ -48,16 +48,8 @@ def point_plan(train: list[dict], options: dict) -> tuple[list[Candidate], list[
         hits = sum(value > NONZERO_TOLERANCE for value in magnitude)
         scored.append((feature, hits, fsum(magnitude) / total, POINTS[feature][1]))
     scored.sort(key=lambda entry: (-entry[1], -round(entry[2], 8), entry[3], entry[0]))
-    remaining = options["budget_seconds"]
-    plan = []
-    for feature, hits, impact, cost in scored:
-        frequency = hits / total
-        if frequency < options["min_frequency"]:
-            status = "below_frequency"
-        elif cost > remaining:
-            status = "over_budget"
-        else:
-            status = "selected"
-            remaining -= cost
-        plan.append(Candidate(feature, hits, frequency, impact, cost, status))
+    plan = [
+        Candidate(feature, hits, hits / total, impact, cost, hits / total >= options["min_frequency"])
+        for feature, hits, impact, cost in scored
+    ]
     return plan, trace

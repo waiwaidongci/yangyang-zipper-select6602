@@ -1,10 +1,10 @@
-"""Validate the CSV schema and enforce whole-batch split isolation."""
+"""Validate the CSV schema and enforce whole-batch split and line isolation."""
 
 import math
 import re
 from collections import Counter
 
-from .settings import COLUMNS, FEATURES, FIELDS, TARGET
+from .settings import COLUMNS, FEATURES, FIELDS, LINES_REQUIRED, TARGET
 
 CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 SPLITS = {"train", "holdout", "pending"}
@@ -35,33 +35,46 @@ def parse_measurement(value, field: str, line: int) -> float:
 def normalize_rows(rows: list[dict]) -> list[dict]:
     ids = set()
     batch_splits = {}
+    batch_lines = {}
     counts = Counter()
     normalized = []
     expected_columns = set(COLUMNS)
-    for line, raw in enumerate(rows, 1):
+    for line_no, raw in enumerate(rows, 1):
         if not isinstance(raw, dict) or raw.keys() != expected_columns:
-            raise ValueError(f"第 {line} 条的列须与模板一致。")
-        row_id, batch = (parse_code(raw[key], key, line) for key in ("id", "batch_id"))
+            raise ValueError(f"第 {line_no} 条的列须与模板一致。")
+        row_id, batch, line = (parse_code(raw[key], key, line_no) for key in ("id", "batch_id", "line"))
         if row_id in ids:
-            raise ValueError(f"第 {line} 条的试片编号 {row_id} 重复。")
+            raise ValueError(f"第 {line_no} 条的试片编号 {row_id} 重复。")
         split = raw["split"].strip() if isinstance(raw["split"], str) else ""
         if split not in SPLITS:
-            raise ValueError(f"第 {line} 条的记录用途须为 train、holdout 或 pending。")
+            raise ValueError(f"第 {line_no} 条的记录用途须为 train、holdout 或 pending。")
         if batch_splits.setdefault(batch, split) != split:
             raise ValueError(f"拉伸批次 {batch} 同时出现在不同记录用途，请整批划分。")
+        if batch_lines.setdefault(batch, line) != line:
+            raise ValueError(f"拉伸批次 {batch} 同时记在不同装配线，请整批归属一条产线。")
         target = raw[TARGET]
         if split == "pending":
             if target is not None and not (isinstance(target, str) and not target.strip()):
-                raise ValueError(f"第 {line} 条待检试片的破坏峰值须留空。")
+                raise ValueError(f"第 {line_no} 条待检试片的破坏峰值须留空。")
             target = None
         else:
-            target = parse_measurement(target, TARGET, line)
+            target = parse_measurement(target, TARGET, line_no)
         ids.add(row_id)
         counts[split] += 1
-        readings = {field: parse_measurement(raw[field], field, line) for field in FEATURES}
-        normalized.append({"id": row_id, "batch_id": batch, "split": split, **readings, TARGET: target})
+        counts[f"line:{line}"] += 1
+        readings = {field: parse_measurement(raw[field], field, line_no) for field in FEATURES}
+        normalized.append({"id": row_id, "batch_id": batch, "line": line, "split": split,
+                           **readings, TARGET: target})
+    lines = sorted(batch_lines.values())
+    if len(set(lines)) != LINES_REQUIRED:
+        raise ValueError(f"台账须覆盖 {LINES_REQUIRED} 条装配线，每批记明所属产线。")
     if counts["train"] < 9 or sum(split == "train" for split in batch_splits.values()) < 3:
         raise ValueError("训练至少需要 9 条实测拉伸记录，且覆盖 3 个独立批次。")
     if counts["holdout"] < 2:
         raise ValueError("独立批验证至少需要 2 条留出实测记录。")
+    train_batches = {batch for batch, split in batch_splits.items() if split == "train"}
+    for line in sorted(set(lines)):
+        kept = sum(batch_lines[batch] == line for batch in train_batches)
+        if kept < 2:
+            raise ValueError(f"装配线 {line} 至少需要 2 个训练批次，才能逐批留一评估。")
     return normalized

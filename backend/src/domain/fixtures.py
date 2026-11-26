@@ -7,6 +7,12 @@ from random import Random
 from .settings import COLUMNS, TARGET
 
 DEMO_SEED = 20261125
+# Whole batches are assigned to one of the two assembly lines sharing the gauge.
+BATCH_LINES = {
+    "train": ("A", "A", "A", "A", "A", "A", "B", "B", "B", "B", "B", "B"),
+    "holdout": ("A", "B", "A"),
+    "pending": ("A", "B"),
+}
 
 
 def demo_rows() -> list[dict]:
@@ -17,6 +23,7 @@ def demo_rows() -> list[dict]:
     ):
         for order in range(1, batches + 1):
             batch = f"ZP-{prefix}{order:02d}"
+            line = BATCH_LINES[split][order - 1]
             drift = rng.uniform(-0.5, 0.5)
             jaw_offset = rng.uniform(-0.07, 0.07)
             for index in range(1, size + 1):
@@ -31,8 +38,10 @@ def demo_rows() -> list[dict]:
                     10.2 + rng.uniform(-2.2, 2.2), 24 + 1.2 * drift + rng.uniform(-2, 2),
                     6.1 + rng.uniform(-0.3, 0.3),
                 )
-                force = 117 - 11 * gap + 9 * crimp + 6 * spring + 3 * drift + rng.uniform(-2.5, 2.5)
-                values = (f"{batch}-{index:02d}", batch, split, *(round(v, 4) for v in readings))
+                noise = 3.5 if line == "B" else 2.5
+                offset = 4.0 if line == "B" else 0.0
+                force = 117 - 11 * gap + 9 * crimp + 6 * spring + 3 * drift + offset + rng.uniform(-noise, noise)
+                values = (f"{batch}-{index:02d}", batch, line, split, *(round(v, 4) for v in readings))
                 row = dict(zip(COLUMNS[:-1], values))
                 row[TARGET] = None if split == "pending" else round(force, 3)
                 rows.append(row)

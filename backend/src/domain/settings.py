@@ -13,18 +13,21 @@ POINTS = {
 }
 FEATURES = tuple(POINTS)
 TARGET = "break_force_n"
-COLUMNS = ("id", "batch_id", "split", *FEATURES, TARGET)
+COLUMNS = ("id", "batch_id", "line", "split", *FEATURES, TARGET)
 FIELDS = {
-    "id": "试片编号", "batch_id": "拉伸批次", "split": "记录用途",
+    "id": "试片编号", "batch_id": "拉伸批次", "line": "装配线", "split": "记录用途",
     **{feature: point[0] for feature, point in POINTS.items()}, TARGET: "破坏峰值（N）",
 }
+LINES_REQUIRED = 2
 RESAMPLE_SEED = 261125
 SETTINGS = [
     {"key": "alpha", "label": "Elastic Net 惩罚强度", "default": 2.2, "min": 0.1, "max": 100, "step": 0.1},
     {"key": "l1_ratio", "label": "L1 惩罚占比", "default": 0.65, "min": 0.05, "max": 0.95, "step": 0.05},
     {"key": "resamples", "label": "训练批重采样次数", "default": 32, "min": 8, "max": 64, "step": 1},
     {"key": "min_frequency", "label": "最低入选频率", "default": 0.7, "min": 0.5, "max": 1, "step": 0.05},
-    {"key": "budget_seconds", "label": "单片布点时长预算（秒）", "default": 12, "min": 1, "max": 45, "step": 1},
+    {"key": "budget_seconds", "label": "各线单片布点时长预算（秒）", "default": 12, "min": 1, "max": 45, "step": 1},
+    {"key": "gauge_slots", "label": "量具测点槽位（两线去重）", "default": 5, "min": 1, "max": len(FEATURES), "step": 1},
+    {"key": "holdout_mae_limit_n", "label": "独立批 MAE 上限（N）", "default": 10.0, "min": 0.1, "max": 500, "step": 0.1},
     {"key": "retest_force_n", "label": "破坏力复测提示线（N）", "default": 108, "min": 1, "max": 5000, "step": 1},
 ]
 SPEC = {
@@ -32,11 +35,11 @@ SPEC = {
     "fields": FIELDS,
     "settings": SETTINGS,
     "modules": {
-        "datasets": "拉伸批次台账", "runs": "测点预算与筛选", "results": "入选点位与批次验算", "reviews": "实验室复核",
+        "datasets": "拉伸批次台账", "runs": "两线测点预算与筛选", "results": "两线入选点位与批次验算", "reviews": "实验室复核与切换签核",
     },
-    "limitation": "筛选与估计用于安排破坏试验复测。独立批误差反映当前批次，点位调整须由实验室复核。",
+    "limitation": "筛选与估计用于安排破坏试验复测。独立批误差反映当前批次，点位调整须由实验室复核。任一线缺独立批或误差超限时继续沿用原测点方案。",
     "dataset_name": "20261125-旅行箱拉片拉伸台账.csv",
-    "recommendation": "先查看独立批误差，再复核预算内点位与待检试片名单。",
+    "recommendation": "先查看两线独立批误差是否全部合格，再复核量具槽位内的两线点位与待检试片名单。",
 }
 
 
